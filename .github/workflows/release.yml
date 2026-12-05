@@ -1,0 +1,54 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      TASKBAR_VISUALIZER_UPDATE_URL: https://github.com/${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.x"
+
+      - name: Install vpk
+        run: |
+          dotnet tool install -g vpk --version 1.2.161
+          echo "$env:USERPROFILE\.dotnet\tools" >> $env:GITHUB_PATH
+
+      - name: Build
+        run: cargo build --release
+
+      - name: Package and publish
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}".TrimStart("v")
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target\release\TaskbarVisualizer.exe dist\
+          vpk pack `
+            -u TaskbarVisualizer `
+            -v $version `
+            -r win-x64 `
+            -p dist `
+            -e TaskbarVisualizer.exe `
+            --packTitle "Taskbar Visualizer" `
+            --packAuthors "Taskbar Visualizer" `
+            --instLocation PerUser
+          vpk upload github `
+            --outputDir Releases `
+            --repoUrl https://github.com/${{ github.repository }} `
+            --token ${{ secrets.GITHUB_TOKEN }} `
+            --publish `
+            --releaseName "Taskbar Visualizer $version" `
+            --tag "${{ github.ref_name }}"
