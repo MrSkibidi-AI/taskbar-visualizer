@@ -14,6 +14,7 @@ pub struct VisualSettings {
     pub sensitivity: f32,
     pub opacity: f32,
     pub max_height: f32,
+    pub line_width: f32,
     pub color: [u8; 3],
     pub idle_line: bool,
     pub peaks: bool,
@@ -403,6 +404,7 @@ impl Visualizer {
         } else {
             0.0
         };
+        let line_width = self.settings.line_width.clamp(0.5, 4.0);
 
         // Normalise the trace so quiet songs still jump, then exaggerate the
         // bass hits and the user's sensitivity.
@@ -513,7 +515,7 @@ impl Visualizer {
                     axis,
                     axis_color,
                     0.18 * opacity * mask * glow,
-                    5.0,
+                    5.0 * line_width,
                 );
                 plot_capsule(
                     buffer,
@@ -524,7 +526,7 @@ impl Visualizer {
                     axis,
                     axis_color,
                     axis_alpha * mask,
-                    0.8,
+                    0.8 * line_width,
                 );
             }
         }
@@ -551,7 +553,7 @@ impl Visualizer {
                 mirror(ys[index]),
                 echo_color,
                 0.035 * opacity * mask,
-                2.0,
+                2.0 * line_width,
             );
             plot_capsule(
                 buffer,
@@ -562,7 +564,7 @@ impl Visualizer {
                 mirror(ys[index]),
                 echo_color,
                 0.15 * opacity * mask,
-                0.8,
+                0.8 * line_width,
             );
         }
 
@@ -591,7 +593,7 @@ impl Visualizer {
                         y,
                         echo_color,
                         0.05 * opacity * mask,
-                        0.75,
+                        0.75 * line_width,
                     );
                 }
             }
@@ -619,7 +621,7 @@ impl Visualizer {
                 ys[index],
                 main_color,
                 0.035 * opacity * mask * glow,
-                8.0,
+                8.0 * line_width,
             );
             plot_capsule(
                 buffer,
@@ -630,7 +632,7 @@ impl Visualizer {
                 ys[index],
                 main_color,
                 0.10 * opacity * mask * glow,
-                5.0,
+                5.0 * line_width,
             );
             plot_capsule(
                 buffer,
@@ -641,7 +643,7 @@ impl Visualizer {
                 ys[index],
                 main_color,
                 0.18 * opacity * mask * glow,
-                2.2,
+                2.2 * line_width,
             );
             plot_capsule(
                 buffer,
@@ -652,7 +654,7 @@ impl Visualizer {
                 ys[index],
                 main_color,
                 0.95 * opacity * mask,
-                0.9,
+                0.9 * line_width,
             );
         }
     }

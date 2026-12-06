@@ -1,9 +1,10 @@
 [package]
 name = "taskbar-visualizer"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 description = "Turns the Windows 11 taskbar into a live audio visualizer"
 license = "MIT"
+build = "build.rs"
 
 [[bin]]
 name = "TaskbarVisualizer"
@@ -41,3 +42,6 @@ opt-level = 3
 lto = "thin"
 codegen-units = 1
 strip = true
+
+[build-dependencies]
+winres = "0.1.12"

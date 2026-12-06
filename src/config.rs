@@ -48,6 +48,9 @@ audio_app = ""
 # Tallest bar or wave as a fraction of the taskbar height (0.1 - 1.0).
 max_height = 0.72
 
+# Thickness of the waveform line (0.5 - 4.0). 1.0 is the normal line.
+line_width = 1.0
+
 # false runs across the whole taskbar and fades out behind the icons, tray and
 # clock. true keeps the visualizer inside one empty gap, completely clear of
 # the icons.
@@ -118,6 +121,7 @@ pub struct Config {
     pub audio_device: String,
     pub audio_app: String,
     pub max_height: f32,
+    pub line_width: f32,
     pub avoid_icons: bool,
     pub cover_all: bool,
     pub icon_opacity: f32,
@@ -144,6 +148,7 @@ impl Default for Config {
             audio_device: String::new(),
             audio_app: String::new(),
             max_height: 0.72,
+            line_width: 1.0,
             avoid_icons: false,
             cover_all: false,
             icon_opacity: 0.0,
@@ -167,6 +172,7 @@ impl Config {
         self.sensitivity = self.sensitivity.clamp(0.1, 4.0);
         self.opacity = self.opacity.clamp(0.05, 1.0);
         self.max_height = self.max_height.clamp(0.1, 1.0);
+        self.line_width = self.line_width.clamp(0.5, 4.0);
         self.icon_opacity = self.icon_opacity.clamp(0.0, 1.0);
         self.glow_intensity = self.glow_intensity.clamp(0.0, 2.0);
         self.fps = if self.fps == 0 {

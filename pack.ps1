@@ -64,6 +64,7 @@ try {
         -e TaskbarVisualizer.exe `
         --packTitle "Taskbar Visualizer" `
         --packAuthors "Taskbar Visualizer" `
+        --icon assets/taskbar-visualizer.ico `
         --instLocation PerUser
     $exit = $LASTEXITCODE
     $ErrorActionPreference = $stopped

@@ -26,6 +26,7 @@ config on first launch, and adds a tray icon.
   and jumps with the music instead of politely undulating.
 - **Bass-forward** — a fast bass envelope makes kicks swell the trace while the
   peaks stay readable, so different sounds still look different.
+- **Adjustable line** — Thin / Normal / Thick / Heavy / Maximum thickness.
 - **Real system audio** — WASAPI loopback captures Spotify, browsers, games,
   Discord, anything playing through the output device.
 - **Choose your audio source** — right-click the tray icon → **Audio source** to
@@ -56,6 +57,8 @@ config on first launch, and adds a tray icon.
   launches. Fullscreen apps hide the visualizer unless **Show when taskbar
   hidden** is enabled.
 - **Tray icon + global hotkeys**, config reload without a restart.
+- **Custom icon** — the neon-wave icon appears in Explorer, the tray and the
+  installer.
 - **Installer + auto-update** — a Velopack installer and background updates from
   GitHub Releases (no server needed).
 - **`--demo` mode** to preview the wave without playing audio.
@@ -153,8 +156,9 @@ Right-click the tray icon for the same actions plus a **Settings** submenu:
 - **Icon coverage** — **Clear of icons** (wave in one gap), **Behind icons**
   (full-width wave with a feathered icon/tray cutout), or **Over everything**
   (no cutouts at all).
-- **Behind-icon visibility** — None / Faint / Medium / Strong / Full, controlling
-  how much wave shows through the cutout.
+- **Behind-icon visibility** — None / Light / Medium / Strong / Full, controlling
+  how much wave shows through the cutout (25% steps).
+- **Line thickness** — Thin / Normal / Thick / Heavy / Maximum.
 - **Glow** — Off / Low / Medium / High / Maximum.
 - **Show when taskbar hidden** — keep a taskbar-height strip at the bottom of
   the screen over fullscreen apps. Off means the visualizer hides in fullscreen.
@@ -209,6 +213,7 @@ first run. Apply changes with **Reload config** or `Ctrl+Alt+R`.
 | `audio_device` | `""` | Output device ID for desktop capture. Empty follows the Windows default; easier to pick it from the tray. |
 | `audio_app` | `""` | Capture one app by executable name (e.g. `"chrome"`). Empty means the whole desktop. |
 | `max_height` | `0.72` | Wave swing / tallest bar, relative to the taskbar height. |
+| `line_width` | `1.0` | Waveform line thickness (0.5 – 4.0). |
 | `avoid_icons` | `false` | `false` runs behind the icons with a feathered cutout; `true` confines the wave to one empty gap. |
 | `cover_all` | `false` | `true` draws across the entire taskbar with no cutouts, including over the icons and tray. Overrides `avoid_icons` and `icon_opacity`. |
 | `icon_opacity` | `0.0` | How visible the wave is in the icon/tray cutout when `avoid_icons = false` (0.0 – 1.0). |
@@ -231,6 +236,7 @@ sensitivity = 1.5
 opacity = 0.9
 color = "#4CC2FF"
 max_height = 0.85
+line_width = 1.2
 avoid_icons = false
 cover_all = false
 icon_opacity = 0.15
@@ -292,9 +298,9 @@ changes.
 - **Nothing shows over a game:** if `hide_in_fullscreen` is `true`, the
   visualizer steps out of the way. Set it to `false` (the default) to keep it
   visible.
-- **It blinks out while the Start menu or Search is open:** Windows composes
-  those shell dashboards above every normal window. The overlay returns as soon
-  as the dashboard closes.
+- **Start menu / Search:** the overlay is owned by the taskbar, so it stays
+  visible on the taskbar while the Start menu and other shell dashboards are
+  open.
 
 ## Limitations
 

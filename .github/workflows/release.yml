@@ -44,6 +44,7 @@ jobs:
             -e TaskbarVisualizer.exe `
             --packTitle "Taskbar Visualizer" `
             --packAuthors "Taskbar Visualizer" `
+            --icon assets/taskbar-visualizer.ico `
             --instLocation PerUser
           vpk upload github `
             --outputDir Releases `

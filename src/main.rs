@@ -91,6 +91,7 @@ const ID_FULLSCREEN: usize = 5400;
 const ID_STARTUP: usize = 5401;
 const ID_UPDATE_CHECK: usize = 5500;
 const ID_UPDATE_RESTART: usize = 5501;
+const ID_LINE_WIDTH_BASE: usize = 5600;
 
 #[derive(Clone)]
 enum AudioChoice {
@@ -119,6 +120,7 @@ static PENDING_ICON_OPACITY: Mutex<Option<f32>> = Mutex::new(None);
 static PENDING_GLOW: Mutex<Option<(bool, f32)>> = Mutex::new(None);
 static PENDING_FULLSCREEN: Mutex<Option<bool>> = Mutex::new(None);
 static PENDING_STARTUP: Mutex<Option<bool>> = Mutex::new(None);
+static PENDING_LINE_WIDTH: Mutex<Option<f32>> = Mutex::new(None);
 static STARTUP_ACTIVE: AtomicBool = AtomicBool::new(false);
 static RESTART_AFTER_UPDATE: AtomicBool = AtomicBool::new(false);
 static CURRENT_AUDIO: Mutex<Option<String>> = Mutex::new(None);
@@ -844,6 +846,19 @@ fn apply_pending_settings(
         log("behind-icon visibility changed");
     }
 
+    let pending_line = PENDING_LINE_WIDTH
+        .lock()
+        .ok()
+        .and_then(|mut guard| guard.take());
+    if let Some(width) = pending_line {
+        config.line_width = width;
+        if let Err(error) = config::update_setting(path, "line_width", &format!("{width:.2}")) {
+            log(&format!("could not save line thickness: {error:#}"));
+        }
+        settings_changed = true;
+        log("line thickness changed");
+    }
+
     let pending_glow = PENDING_GLOW.lock().ok().and_then(|mut guard| guard.take());
     if let Some((on, intensity)) = pending_glow {
         config.glow = on;
@@ -923,6 +938,7 @@ fn toml_quote(value: &str) -> String {
 fn migrate_config(path: &Path) {
     let text = std::fs::read_to_string(path).unwrap_or_default();
     let defaults = [
+        ("line_width", "1.0"),
         ("cover_all", "false"),
         ("icon_opacity", "0.0"),
         ("glow", "true"),
@@ -1073,6 +1089,7 @@ fn visual_settings(config: &Config, accent: [u8; 3], width: i32) -> VisualSettin
         sensitivity: config.sensitivity,
         opacity: config.opacity,
         max_height: config.max_height,
+        line_width: config.line_width,
         color: accent,
         idle_line: config.idle_line,
         peaks: config.peaks,
@@ -1172,10 +1189,17 @@ unsafe fn show_tray_menu(hwnd: HWND) {
     ];
     const ICON_LEVELS: [(&str, f32); 5] = [
         ("None", 0.0),
-        ("Faint", 0.15),
-        ("Medium", 0.30),
-        ("Strong", 0.50),
-        ("Full", 0.75),
+        ("Light", 0.25),
+        ("Medium", 0.50),
+        ("Strong", 0.75),
+        ("Full", 1.00),
+    ];
+    const LINE_LEVELS: [(&str, f32); 5] = [
+        ("Thin", 0.6),
+        ("Normal", 1.0),
+        ("Thick", 1.6),
+        ("Heavy", 2.4),
+        ("Maximum", 3.2),
     ];
     const GLOW_LEVELS: [(&str, bool, f32); 5] = [
         ("Off", false, 0.0),
@@ -1322,6 +1346,28 @@ unsafe fn show_tray_menu(hwnd: HWND) {
                 MF_POPUP,
                 under_menu.0 as usize,
                 w!("Behind-icon visibility"),
+            );
+        }
+
+        if let Ok(line_menu) = CreatePopupMenu() {
+            for (index, (label, value)) in LINE_LEVELS.iter().enumerate() {
+                let wide: Vec<u16> = label.encode_utf16().chain([0]).collect();
+                let _ = AppendMenuW(
+                    line_menu,
+                    if (live.line_width - *value).abs() < 0.02 {
+                        MF_STRING | MF_CHECKED
+                    } else {
+                        MF_STRING
+                    },
+                    ID_LINE_WIDTH_BASE + index,
+                    PCWSTR(wide.as_ptr()),
+                );
+            }
+            let _ = AppendMenuW(
+                settings_menu,
+                MF_POPUP,
+                line_menu.0 as usize,
+                w!("Line thickness"),
             );
         }
 
@@ -1616,6 +1662,11 @@ unsafe fn show_tray_menu(hwnd: HWND) {
                 *guard = Some(ICON_LEVELS[command - ID_ICON_OPACITY_BASE].1);
             }
         }
+        _ if command >= ID_LINE_WIDTH_BASE && command < ID_LINE_WIDTH_BASE + LINE_LEVELS.len() => {
+            if let Ok(mut guard) = PENDING_LINE_WIDTH.lock() {
+                *guard = Some(LINE_LEVELS[command - ID_LINE_WIDTH_BASE].1);
+            }
+        }
         _ if command >= ID_GLOW_BASE && command < ID_GLOW_BASE + GLOW_LEVELS.len() => {
             let (_, on, intensity) = GLOW_LEVELS[command - ID_GLOW_BASE];
             if let Ok(mut guard) = PENDING_GLOW.lock() {
@@ -1674,7 +1725,13 @@ fn add_tray_icon(hwnd: HWND) {
     data.uID = 1;
     data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     data.uCallbackMessage = TRAY_MESSAGE;
-    data.hIcon = unsafe { LoadIconW(None, IDI_APPLICATION) }.unwrap_or_default();
+    data.hIcon = unsafe {
+        let module = GetModuleHandleW(None).unwrap_or_default();
+        let instance = HINSTANCE(module.0);
+        LoadIconW(Some(instance), PCWSTR(1 as *const u16))
+            .or_else(|_| LoadIconW(None, IDI_APPLICATION))
+            .unwrap_or_default()
+    };
 
     let tip: Vec<u16> = "Taskbar Visualizer".encode_utf16().collect();
     let count = tip.len().min(data.szTip.len() - 1);

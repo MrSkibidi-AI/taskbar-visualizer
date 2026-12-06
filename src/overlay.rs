@@ -17,10 +17,10 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, EnumChildWindows, EnumWindows, GetClassNameW,
-    GetWindowRect, IsWindow, IsWindowVisible, RegisterClassExW, SetWindowPos, ShowWindow,
-    UpdateLayeredWindow, CS_HREDRAW, CS_VREDRAW, HWND_TOPMOST, SWP_NOACTIVATE, SWP_SHOWWINDOW,
-    SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    GetWindowRect, IsWindow, IsWindowVisible, RegisterClassExW, SetWindowLongPtrW, SetWindowPos,
+    ShowWindow, UpdateLayeredWindow, CS_HREDRAW, CS_VREDRAW, GWLP_HWNDPARENT, HWND_TOPMOST,
+    SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA, WNDCLASSEXW,
+    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 
 use crate::render::{VisualSettings, Visualizer};
@@ -187,6 +187,12 @@ impl Overlay {
         };
 
         unsafe {
+            // Owning the overlay by its taskbar keeps it above the Windows 11
+            // Start menu backdrop, which sits in a higher window band than a
+            // plain topmost window.
+            if !taskbar.is_invalid() {
+                let _ = SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, taskbar.0 as isize);
+            }
             // Stay visible when the user peeks at the desktop.
             let exclude = windows::core::BOOL(1);
             let _ = windows::Win32::Graphics::Dwm::DwmSetWindowAttribute(
