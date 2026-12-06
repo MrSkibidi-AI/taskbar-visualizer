@@ -300,7 +300,9 @@ changes.
   visible.
 - **Start menu / Search:** the overlay is owned by the taskbar, so it stays
   visible on the taskbar while the Start menu and other shell dashboards are
-  open.
+  open. The chosen coverage mode is preserved while they are open.
+- **If it ever crashes:** check `%APPDATA%\TaskbarVisualizer\crash.txt`; the
+  app records panic and native exception details there.
 
 ## Limitations
 

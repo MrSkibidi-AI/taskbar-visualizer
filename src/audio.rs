@@ -161,7 +161,8 @@ impl Spectrum {
 
     fn publish(&self, bands: &[f32], sample_rate: u32, waveform: &[f32]) {
         if let Ok(mut guard) = self.bands.lock() {
-            guard.copy_from_slice(bands);
+            let count = guard.len().min(bands.len());
+            guard[..count].copy_from_slice(&bands[..count]);
         }
         if let Ok(mut guard) = self.waveform.lock() {
             let count = guard.len().min(waveform.len());
@@ -416,6 +417,9 @@ unsafe fn capture_session(shared: &Spectrum) -> Result<()> {
 }
 
 unsafe fn push_float_samples(mono: &mut Vec<f32>, data: *const f32, count: usize, channels: usize) {
+    if data.is_null() || count == 0 || channels == 0 {
+        return;
+    }
     let samples = std::slice::from_raw_parts(data, count);
     for frame in samples.chunks_exact(channels) {
         let sum: f32 = frame.iter().copied().sum();
@@ -424,6 +428,9 @@ unsafe fn push_float_samples(mono: &mut Vec<f32>, data: *const f32, count: usize
 }
 
 unsafe fn push_i16_samples(mono: &mut Vec<f32>, data: *const i16, count: usize, channels: usize) {
+    if data.is_null() || count == 0 || channels == 0 {
+        return;
+    }
     let samples = std::slice::from_raw_parts(data, count);
     for frame in samples.chunks_exact(channels) {
         let sum: f32 = frame.iter().map(|s| *s as f32 / 32768.0).sum();
@@ -432,6 +439,9 @@ unsafe fn push_i16_samples(mono: &mut Vec<f32>, data: *const i16, count: usize, 
 }
 
 unsafe fn push_i32_samples(mono: &mut Vec<f32>, data: *const i32, count: usize, channels: usize) {
+    if data.is_null() || count == 0 || channels == 0 {
+        return;
+    }
     let samples = std::slice::from_raw_parts(data, count);
     for frame in samples.chunks_exact(channels) {
         let sum: f32 = frame.iter().map(|s| *s as f32 / 2_147_483_648.0).sum();

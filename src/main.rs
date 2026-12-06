@@ -2,6 +2,7 @@
 
 mod audio;
 mod config;
+mod crash;
 mod overlay;
 mod render;
 mod update;
@@ -131,6 +132,8 @@ const RUN_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
 const RUN_VALUE: PCWSTR = w!("TaskbarVisualizer");
 
 fn main() {
+    crash::install();
+
     // Velopack must run first; it may exit or restart the process to finish an
     // install/update before any of our startup code runs.
     velopack::VelopackApp::build().run();
@@ -357,6 +360,8 @@ fn run() -> Result<()> {
     let mut next_update_check = Instant::now() + Duration::from_secs(45);
     let mut last_foreground = unsafe { GetForegroundWindow() };
     let mut fullscreen = false;
+    let mut fullscreen_pending = false;
+    let mut fullscreen_pending_since = Instant::now();
     let mut quit = false;
 
     while !quit {
@@ -476,13 +481,21 @@ fn run() -> Result<()> {
 
         if now.duration_since(last_fullscreen_check) >= Duration::from_millis(750) {
             let detected = foreground_is_fullscreen();
-            if detected != fullscreen {
+            if detected == fullscreen {
+                fullscreen_pending = fullscreen;
+            } else if detected != fullscreen_pending {
+                // Don't react to a one-off shell transition; require the state
+                // to hold for a moment so rapid Start/window switches don't
+                // thrash the overlay.
+                fullscreen_pending = detected;
+                fullscreen_pending_since = now;
+            } else if now.duration_since(fullscreen_pending_since) >= Duration::from_millis(500) {
                 log(&format!(
                     "fullscreen changed: {fullscreen} -> {detected} | {}",
                     foreground_description()
                 ));
+                fullscreen = detected;
             }
-            fullscreen = detected;
             last_fullscreen_check = now;
         }
 
@@ -575,6 +588,14 @@ fn run() -> Result<()> {
                     bottom: monitor.bottom,
                 };
                 let settings = visual_settings(&config, accent, width);
+                if fullscreen_overlay
+                    .as_ref()
+                    .map_or(false, |overlay| !overlay.alive())
+                {
+                    if let Some(mut overlay) = fullscreen_overlay.take() {
+                        overlay.close();
+                    }
+                }
                 match &mut fullscreen_overlay {
                     Some(overlay) => {
                         if let Err(error) = overlay.update_rect(rect) {
@@ -608,8 +629,8 @@ fn run() -> Result<()> {
                 }
             }
         } else {
-            if let Some(mut overlay) = fullscreen_overlay.take() {
-                overlay.close();
+            if let Some(overlay) = &mut fullscreen_overlay {
+                overlay.set_visible(false);
             }
             let visible = !fullscreen;
             for overlay in &mut overlays {
@@ -670,6 +691,7 @@ fn sync_overlays(
     while index < overlays.len() {
         let overlay = &overlays[index];
         let keep = overlay::is_alive(overlay.taskbar)
+            && overlay.alive()
             && taskbars.iter().any(|handle| *handle == overlay.taskbar);
         if keep {
             index += 1;
@@ -683,26 +705,38 @@ fn sync_overlays(
         let Some(rect) = overlay::taskbar_rect(taskbar) else {
             continue;
         };
-        let (span, blocked) = if config.cover_all {
+        let span = if config.cover_all {
             // Cover the whole bar, including the icons and tray.
-            ((0, rect.right - rect.left), Vec::new())
+            Some((0, rect.right - rect.left))
         } else {
-            (
-                overlay::free_span(taskbar, &rect, config.avoid_icons),
-                overlay::blocked_spans(taskbar, &rect),
-            )
+            overlay::free_span(taskbar, &rect, config.avoid_icons)
         };
-        let settings = visual_settings(config, accent, span.1 - span.0);
+        let blocked = if config.cover_all {
+            Some(Vec::new())
+        } else {
+            overlay::blocked_spans(taskbar, &rect)
+        };
 
         if let Some(existing) = overlays.iter_mut().find(|item| item.taskbar == taskbar) {
             if let Err(error) = existing.update_rect(rect) {
                 log(&format!("overlay resize failed: {error:#}"));
             }
-            existing.span = span;
-            existing.blocked = blocked;
-            existing.visual.settings = settings;
+            // Keep the last valid layout while the Start menu hides the
+            // taskbar's child windows; switching to full width there looked
+            // like the visualizer had changed mode.
+            if let Some(span) = span {
+                existing.span = span;
+            }
+            if let Some(blocked) = blocked {
+                existing.blocked = blocked;
+            }
+            existing.visual.settings =
+                visual_settings(config, accent, existing.span.1 - existing.span.0);
             existing.ensure_above_taskbar();
         } else {
+            let span = span.unwrap_or((0, rect.right - rect.left));
+            let blocked = blocked.unwrap_or_default();
+            let settings = visual_settings(config, accent, span.1 - span.0);
             match Overlay::new(taskbar, rect, instance, settings, span, blocked) {
                 Ok(overlay) => overlays.push(overlay),
                 Err(error) => log(&format!("overlay creation failed: {error:#}")),

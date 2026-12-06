@@ -217,6 +217,9 @@ impl Overlay {
     }
 
     pub fn render(&mut self, bands: &[f32], waveform: &[f32], dt: f32) {
+        if self.hwnd.is_invalid() || !unsafe { IsWindow(Some(self.hwnd)).as_bool() } {
+            return;
+        }
         self.visual.update(bands, waveform, dt);
 
         if let Some(surface) = &mut self.surface {
@@ -231,6 +234,9 @@ impl Overlay {
     }
 
     fn present(&self, surface: &GdiSurface) {
+        if self.hwnd.is_invalid() || !unsafe { IsWindow(Some(self.hwnd)).as_bool() } {
+            return;
+        }
         let size = SIZE {
             cx: surface.width as i32,
             cy: surface.height as i32,
@@ -270,6 +276,9 @@ impl Overlay {
         if self.shown == visible {
             return;
         }
+        if self.hwnd.is_invalid() || !unsafe { IsWindow(Some(self.hwnd)).as_bool() } {
+            return;
+        }
         unsafe {
             let _ = ShowWindow(self.hwnd, if visible { SW_SHOWNOACTIVATE } else { SW_HIDE });
         }
@@ -284,8 +293,15 @@ impl Overlay {
         self.shown
     }
 
+    pub fn alive(&self) -> bool {
+        !self.hwnd.is_invalid() && unsafe { IsWindow(Some(self.hwnd)).as_bool() }
+    }
+
     /// Moves/resizes the overlay if the taskbar moved, and recreates the DIB.
     pub fn update_rect(&mut self, rect: RECT) -> Result<()> {
+        if self.hwnd.is_invalid() || !unsafe { IsWindow(Some(self.hwnd)).as_bool() } {
+            return Ok(());
+        }
         if self.rect.left == rect.left
             && self.rect.top == rect.top
             && self.rect.right == rect.right
@@ -316,6 +332,9 @@ impl Overlay {
     }
 
     pub fn raise(&self) {
+        if self.hwnd.is_invalid() || !unsafe { IsWindow(Some(self.hwnd)).as_bool() } {
+            return;
+        }
         unsafe {
             // Some shell transitions hide tool windows out from under us.
             // If we are supposed to be visible, put ourselves back on screen.
@@ -342,6 +361,9 @@ impl Overlay {
     /// the z-order alone the rest of the time lets taskbar previews, menus and
     /// other topmost windows appear normally.
     pub fn ensure_above_taskbar(&self) {
+        if self.hwnd.is_invalid() || !unsafe { IsWindow(Some(self.hwnd)).as_bool() } {
+            return;
+        }
         use windows::Win32::UI::WindowsAndMessaging::{
             GetDesktopWindow, GetTopWindow, GetWindow, GW_HWNDNEXT,
         };
@@ -478,11 +500,11 @@ unsafe extern "system" fn child_probe(hwnd: HWND, lparam: LPARAM) -> BOOL {
 /// Start button, however, marks one edge of the centred button group, and the
 /// tray marks the other side of the bar. Preferring the right-hand gap also
 /// keeps the widgets/weather card on the left untouched.
-pub fn free_span(taskbar: HWND, rect: &RECT, avoid_icons: bool) -> (i32, i32) {
+pub fn free_span(taskbar: HWND, rect: &RECT, avoid_icons: bool) -> Option<(i32, i32)> {
     let width = rect.right - rect.left;
     let full = (0, width);
     if !avoid_icons {
-        return full;
+        return Some(full);
     }
 
     let mut info = TaskbarChildren::default();
@@ -495,7 +517,7 @@ pub fn free_span(taskbar: HWND, rect: &RECT, avoid_icons: bool) -> (i32, i32) {
     }
 
     let Some(start_left) = info.start_left else {
-        return full;
+        return None;
     };
     let mut tray_left = info.tray_left.unwrap_or(rect.right);
     if let Some(battery_left) = info.battery_left {
@@ -512,33 +534,33 @@ pub fn free_span(taskbar: HWND, rect: &RECT, avoid_icons: bool) -> (i32, i32) {
         let right_gap = (group_right - rect.left + 10, tray_left - rect.left - 10);
 
         if span_width(right_gap) >= 200 {
-            return right_gap;
+            return Some(right_gap);
         }
         if span_width(left_gap) >= 200 {
-            return left_gap;
+            return Some(left_gap);
         }
         // With a very crowded taskbar, use the roomier gap even if it is small
         // rather than spilling over the buttons.
         if span_width(right_gap) >= 60 && span_width(right_gap) >= span_width(left_gap) {
-            return right_gap;
+            return Some(right_gap);
         }
         if span_width(left_gap) >= 60 {
-            return left_gap;
+            return Some(left_gap);
         }
     }
 
     let safe = (4, tray_left - rect.left - 10);
     if span_width(safe) >= 120 {
-        safe
+        Some(safe)
     } else {
-        full
+        Some(full)
     }
 }
 
 /// Horizontal ranges of the taskbar that must stay transparent so the real
 /// buttons, tray and clock show through the overlay. Coordinates are local to
 /// the overlay window.
-pub fn blocked_spans(taskbar: HWND, rect: &RECT) -> Vec<(i32, i32)> {
+pub fn blocked_spans(taskbar: HWND, rect: &RECT) -> Option<Vec<(i32, i32)>> {
     let width = rect.right - rect.left;
     let mut info = TaskbarChildren::default();
     unsafe {
@@ -550,7 +572,7 @@ pub fn blocked_spans(taskbar: HWND, rect: &RECT) -> Vec<(i32, i32)> {
     }
 
     let Some(start_left) = info.start_left else {
-        return Vec::new();
+        return None;
     };
     let mut tray_left = info.tray_left.unwrap_or(rect.right);
     if let Some(battery_left) = info.battery_left {
@@ -600,7 +622,7 @@ pub fn blocked_spans(taskbar: HWND, rect: &RECT) -> Vec<(i32, i32)> {
         }
         merged.push((start, end));
     }
-    merged
+    Some(merged)
 }
 
 fn widgets_enabled() -> bool {
