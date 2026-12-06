@@ -41,8 +41,9 @@ config on first launch, and adds a tray icon.
   takes focus and is hidden from Alt+Tab.
 - **Runs behind the taskbar icons** — the wave paints the whole bar but is
   feathered out under the buttons, tray and clock, so the real icons stay crisp
-  and the cutoffs blend away. Choose **Clear of icons** for a gap-only wave, or
-  set how visible the wave is behind the icons.
+  and the cutoffs blend away. Choose **Clear of icons** for a full-width wave
+  with fully transparent icon/tray cutouts, or set how visible the wave is
+  behind the icons.
 - **Over everything** — optionally ignore the icon cutout completely and paint
   the line across the entire taskbar, icons and all.
 - **Adjustable frame rate** — 15, 30 or 60 fps, or **Native** to match the
@@ -50,7 +51,8 @@ config on first launch, and adds a tray icon.
 - **Glow control** — turn the halo off, or pick Low / Medium / High / Maximum.
 - **Fullscreen mode** — optionally keep a taskbar-height strip pinned to the
   bottom of the screen when an app hides the taskbar. When it is off, the
-  visualizer hides for fullscreen apps.
+  visualizer hides for real fullscreen apps; Alt+Tab and shell surfaces do not
+  count as fullscreen.
 - **Launch on startup** — one tray toggle registers the app for Windows sign-in.
 - **Native colours** — follows the Windows accent colour, or pick any hex.
 - **Multi-monitor and DPI aware** — stays on top through app switches and game
@@ -65,10 +67,11 @@ config on first launch, and adds a tray icon.
 
 ## Clean mode
 
-By default the wave runs across the whole taskbar and fades out wherever the app
-buttons, tray and clock sit, so it appears to pass behind them. Set
-`avoid_icons = true` to instead confine it to the empty stretch next to the
-notification area:
+By default the wave runs across the whole taskbar and is hidden under the app
+buttons, tray and clock, so it appears to pass behind them. **Clear of icons**
+keeps that full-width layout but makes those cutouts fully transparent.
+**Behind icons** does the same while letting you choose how much wave shows
+through the cutouts.
 
 ![Clean mode](docs/taskbar-clean.png)
 
@@ -153,9 +156,9 @@ Then:
 Right-click the tray icon for the same actions plus a **Settings** submenu:
 
 - **Frame rate** — 15, 30, 60 or Native (display refresh rate).
-- **Icon coverage** — **Clear of icons** (wave in one gap), **Behind icons**
-  (full-width wave with a feathered icon/tray cutout), or **Over everything**
-  (no cutouts at all).
+- **Icon coverage** — **Clear of icons** (full-width wave, fully clear under the
+  icons/tray), **Behind icons** (full-width with adjustable under-icon
+  visibility), or **Over everything** (no cutouts at all).
 - **Behind-icon visibility** — None / Light / Medium / Strong / Full, controlling
   how much wave shows through the cutout (25% steps).
 - **Line thickness** — Thin / Normal / Thick / Heavy / Maximum.
@@ -163,6 +166,7 @@ Right-click the tray icon for the same actions plus a **Settings** submenu:
 - **Show when taskbar hidden** — keep a taskbar-height strip at the bottom of
   the screen over fullscreen apps. Off means the visualizer hides in fullscreen.
 - **Launch on startup** — register or remove the Windows sign-in entry.
+- **Reset config to defaults** — restore the stock `config.toml` after confirmation.
 - **Check for updates** / **Restart to update** — GitHub Releases auto-update.
 
 The menu also has **Audio source** (desktop or a single app), **Output device**,
@@ -214,7 +218,7 @@ first run. Apply changes with **Reload config** or `Ctrl+Alt+R`.
 | `audio_app` | `""` | Capture one app by executable name (e.g. `"chrome"`). Empty means the whole desktop. |
 | `max_height` | `0.72` | Wave swing / tallest bar, relative to the taskbar height. |
 | `line_width` | `1.0` | Waveform line thickness (0.5 – 4.0). |
-| `avoid_icons` | `false` | `false` runs behind the icons with a feathered cutout; `true` confines the wave to one empty gap. |
+| `avoid_icons` | `false` | `true` runs full-width but makes the icon/tray cutouts fully transparent (**Clear of icons**). `false` uses `icon_opacity` under them (**Behind icons**). |
 | `cover_all` | `false` | `true` draws across the entire taskbar with no cutouts, including over the icons and tray. Overrides `avoid_icons` and `icon_opacity`. |
 | `icon_opacity` | `0.0` | How visible the wave is in the icon/tray cutout when `avoid_icons = false` (0.0 – 1.0). |
 | `glow` | `true` | Draw the soft halo around the trace and axis. |
@@ -311,9 +315,8 @@ changes.
 - Audio played in WASAPI exclusive mode, or protected by DRM, may not be
   captured. Per-app capture requires Windows 10 2004+ (all Windows 11 builds are
   fine) and may be blocked for protected games.
-- The masked icon group and the clean-mode stretch are estimated from the Start
-  button and notification area; unusual taskbar layouts may need `avoid_icons`
-  adjusted.
+- The masked icon group is estimated from the Start button and notification
+  area; unusual taskbar layouts may need `avoid_icons` adjusted.
 - The fullscreen visualizer is a normal topmost overlay, so it appears over
   borderless/windowed fullscreen games but not over exclusive fullscreen.
 

@@ -493,70 +493,6 @@ unsafe extern "system" fn child_probe(hwnd: HWND, lparam: LPARAM) -> BOOL {
     true.into()
 }
 
-/// Works out which horizontal slice of a taskbar is free of buttons and tray.
-///
-/// Windows 11 draws the taskbar buttons with the compositor, so the legacy
-/// child window rectangles are not reliable for locating every icon. The
-/// Start button, however, marks one edge of the centred button group, and the
-/// tray marks the other side of the bar. Preferring the right-hand gap also
-/// keeps the widgets/weather card on the left untouched.
-pub fn free_span(taskbar: HWND, rect: &RECT, avoid_icons: bool) -> Option<(i32, i32)> {
-    let width = rect.right - rect.left;
-    let full = (0, width);
-    if !avoid_icons {
-        return Some(full);
-    }
-
-    let mut info = TaskbarChildren::default();
-    unsafe {
-        let _ = EnumChildWindows(
-            Some(taskbar),
-            Some(child_probe),
-            LPARAM(&mut info as *mut TaskbarChildren as isize),
-        );
-    }
-
-    let Some(start_left) = info.start_left else {
-        return None;
-    };
-    let mut tray_left = info.tray_left.unwrap_or(rect.right);
-    if let Some(battery_left) = info.battery_left {
-        tray_left = tray_left.min(battery_left);
-    }
-    let centre = (rect.left + rect.right) / 2;
-
-    // A centred button group has Start near (but left of) the middle. In the
-    // left-aligned layout Start sits at the far left and there is no left gap.
-    let centred = start_left > rect.left + 80 && start_left < centre;
-    if centred {
-        let group_right = 2 * centre - start_left;
-        let left_gap = (4, start_left - rect.left - 10);
-        let right_gap = (group_right - rect.left + 10, tray_left - rect.left - 10);
-
-        if span_width(right_gap) >= 200 {
-            return Some(right_gap);
-        }
-        if span_width(left_gap) >= 200 {
-            return Some(left_gap);
-        }
-        // With a very crowded taskbar, use the roomier gap even if it is small
-        // rather than spilling over the buttons.
-        if span_width(right_gap) >= 60 && span_width(right_gap) >= span_width(left_gap) {
-            return Some(right_gap);
-        }
-        if span_width(left_gap) >= 60 {
-            return Some(left_gap);
-        }
-    }
-
-    let safe = (4, tray_left - rect.left - 10);
-    if span_width(safe) >= 120 {
-        Some(safe)
-    } else {
-        Some(full)
-    }
-}
-
 /// Horizontal ranges of the taskbar that must stay transparent so the real
 /// buttons, tray and clock show through the overlay. Coordinates are local to
 /// the overlay window.
@@ -640,8 +576,4 @@ fn widgets_enabled() -> bool {
         );
         status.is_ok() && value != 0
     }
-}
-
-fn span_width(span: (i32, i32)) -> i32 {
-    span.1 - span.0
 }

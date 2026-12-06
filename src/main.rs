@@ -40,20 +40,19 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     RegisterHotKey, UnregisterHotKey, MOD_ALT, MOD_CONTROL,
 };
 use windows::Win32::UI::Shell::{
-    SHQueryUserNotificationState, ShellExecuteW, Shell_NotifyIconW, NIF_ICON, NIF_INFO,
-    NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW, QUNS_BUSY,
-    QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN,
+    ShellExecuteW, Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIM_ADD,
+    NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
     DispatchMessageW, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowLongW,
     GetWindowRect, GetWindowTextW, IsIconic, LoadIconW, MessageBoxW, PeekMessageW, PostMessageW,
     PostQuitMessage, RegisterClassExW, RegisterWindowMessageW, SetForegroundWindow, TrackPopupMenu,
-    TranslateMessage, CS_HREDRAW, CS_VREDRAW, GWL_EXSTYLE, IDI_APPLICATION, MB_ICONERROR, MB_OK,
-    MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MSG, PM_REMOVE, SW_SHOWNORMAL,
-    TPM_RETURNCMD, TPM_RIGHTBUTTON, WM_APP, WM_CONTEXTMENU, WM_DESTROY, WM_HOTKEY,
-    WM_LBUTTONDBLCLK, WM_NULL, WM_QUIT, WM_RBUTTONUP, WNDCLASSEXW, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_POPUP,
+    TranslateMessage, CS_HREDRAW, CS_VREDRAW, GWL_EXSTYLE, IDI_APPLICATION, IDYES, MB_ICONERROR,
+    MB_ICONQUESTION, MB_OK, MB_YESNO, MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING,
+    MSG, PM_REMOVE, SW_SHOWNORMAL, TPM_RETURNCMD, TPM_RIGHTBUTTON, WM_APP, WM_CONTEXTMENU,
+    WM_DESTROY, WM_HOTKEY, WM_LBUTTONDBLCLK, WM_NULL, WM_QUIT, WM_RBUTTONUP, WNDCLASSEXW,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 
 use crate::config::{Config, Style};
@@ -93,6 +92,7 @@ const ID_STARTUP: usize = 5401;
 const ID_UPDATE_CHECK: usize = 5500;
 const ID_UPDATE_RESTART: usize = 5501;
 const ID_LINE_WIDTH_BASE: usize = 5600;
+const ID_RESET_CONFIG: usize = 5700;
 
 #[derive(Clone)]
 enum AudioChoice {
@@ -489,7 +489,7 @@ fn run() -> Result<()> {
                 // thrash the overlay.
                 fullscreen_pending = detected;
                 fullscreen_pending_since = now;
-            } else if now.duration_since(fullscreen_pending_since) >= Duration::from_millis(500) {
+            } else if now.duration_since(fullscreen_pending_since) >= Duration::from_millis(1000) {
                 log(&format!(
                     "fullscreen changed: {fullscreen} -> {detected} | {}",
                     foreground_description()
@@ -705,12 +705,7 @@ fn sync_overlays(
         let Some(rect) = overlay::taskbar_rect(taskbar) else {
             continue;
         };
-        let span = if config.cover_all {
-            // Cover the whole bar, including the icons and tray.
-            Some((0, rect.right - rect.left))
-        } else {
-            overlay::free_span(taskbar, &rect, config.avoid_icons)
-        };
+        let span = (0, rect.right - rect.left);
         let blocked = if config.cover_all {
             Some(Vec::new())
         } else {
@@ -721,12 +716,9 @@ fn sync_overlays(
             if let Err(error) = existing.update_rect(rect) {
                 log(&format!("overlay resize failed: {error:#}"));
             }
-            // Keep the last valid layout while the Start menu hides the
-            // taskbar's child windows; switching to full width there looked
-            // like the visualizer had changed mode.
-            if let Some(span) = span {
-                existing.span = span;
-            }
+            // Keep the last valid cutouts while the Start menu hides the
+            // taskbar's child windows.
+            existing.span = span;
             if let Some(blocked) = blocked {
                 existing.blocked = blocked;
             }
@@ -734,7 +726,6 @@ fn sync_overlays(
                 visual_settings(config, accent, existing.span.1 - existing.span.0);
             existing.ensure_above_taskbar();
         } else {
-            let span = span.unwrap_or((0, rect.right - rect.left));
             let blocked = blocked.unwrap_or_default();
             let settings = visual_settings(config, accent, span.1 - span.0);
             match Overlay::new(taskbar, rect, instance, settings, span, blocked) {
@@ -1448,6 +1439,13 @@ unsafe fn show_tray_menu(hwnd: HWND) {
             ID_STARTUP,
             w!("Launch on startup"),
         );
+        let _ = AppendMenuW(settings_menu, MF_SEPARATOR, 0, PCWSTR::null());
+        let _ = AppendMenuW(
+            settings_menu,
+            MF_STRING,
+            ID_RESET_CONFIG,
+            w!("Reset config to defaults"),
+        );
         let _ = AppendMenuW(menu, MF_POPUP, settings_menu.0 as usize, w!("Settings"));
     }
 
@@ -1626,6 +1624,25 @@ unsafe fn show_tray_menu(hwnd: HWND) {
             }
         }
         ID_COLOR_CUSTOM => choose_custom_color(),
+        ID_RESET_CONFIG => {
+            let answer = MessageBoxW(
+                Some(hwnd),
+                w!("Reset all settings to defaults?"),
+                w!("Taskbar Visualizer"),
+                MB_YESNO | MB_ICONQUESTION,
+            );
+            if answer == IDYES {
+                if let Some(path) = CONFIG_PATH.get() {
+                    match std::fs::write(path, config::DEFAULT_TOML) {
+                        Ok(()) => {
+                            log("config reset to defaults");
+                            RELOAD.store(true, Ordering::Relaxed);
+                        }
+                        Err(error) => log(&format!("could not reset config: {error:#}")),
+                    }
+                }
+            }
+        }
         ID_CONFIG => {
             if let Some(path) = CONFIG_PATH.get() {
                 let mut wide: Vec<u16> = path.as_os_str().encode_wide().collect();
@@ -1877,6 +1894,9 @@ fn foreground_is_fullscreen() -> bool {
             class.as_str(),
             "Windows.UI.Core.CoreWindow"
                 | "XamlExplorerHostIslandWindow"
+                | "MultitaskingViewFrame"
+                | "TaskSwitcherWnd"
+                | "ForegroundStaging"
                 | "Shell_TrayWnd"
                 | "Shell_SecondaryTrayWnd"
                 | "Progman"
@@ -1891,18 +1911,6 @@ fn foreground_is_fullscreen() -> bool {
         let ex_style = GetWindowLongW(foreground, GWL_EXSTYLE) as u32;
         if ex_style & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) != 0 {
             return false;
-        }
-
-        // Shell notification state catches browser/Electron fullscreen (YouTube,
-        // Discord, video players) even when the window rectangle does not look
-        // like a monitor-sized surface.
-        if let Ok(state) = SHQueryUserNotificationState() {
-            if state == QUNS_BUSY
-                || state == QUNS_RUNNING_D3D_FULL_SCREEN
-                || state == QUNS_PRESENTATION_MODE
-            {
-                return true;
-            }
         }
 
         let mut rect = RECT::default();
