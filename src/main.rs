@@ -79,6 +79,12 @@ const ID_AUDIO_DEFAULT: usize = 2000;
 const ID_AUDIO_BASE: usize = 2001;
 const ID_COLOR_BASE: usize = 3000;
 const ID_COLOR_CUSTOM: usize = 3100;
+const ID_CUSTOM_COLOR_BASE: usize = 3200;
+const ID_CUSTOM_COLOR_DELETE_BASE: usize = 3300;
+
+const PRESET_HEX: [&str; 7] = [
+    "#4CC2FF", "#3B82F6", "#A855F7", "#FF5C8A", "#22C55E", "#F59E0B", "#F5F7FA",
+];
 const ID_APP_DESKTOP: usize = 4000;
 const ID_APP_BASE: usize = 4001;
 const ID_FPS_BASE: usize = 5000;
@@ -114,6 +120,8 @@ static LOG_LOCK: Mutex<()> = Mutex::new(());
 static PENDING_AUDIO: Mutex<Option<AudioChoice>> = Mutex::new(None);
 static PENDING_APP: Mutex<Option<AppChoice>> = Mutex::new(None);
 static PENDING_COLOR: Mutex<Option<String>> = Mutex::new(None);
+static PENDING_DELETE_COLOR: Mutex<Option<String>> = Mutex::new(None);
+static SAVE_CUSTOM_COLOR: AtomicBool = AtomicBool::new(false);
 static PENDING_FPS: Mutex<Option<u32>> = Mutex::new(None);
 static PENDING_AVOID_ICONS: Mutex<Option<bool>> = Mutex::new(None);
 static PENDING_COVER_ALL: Mutex<Option<bool>> = Mutex::new(None);
@@ -749,21 +757,32 @@ fn apply_pending_settings(
 
     let pending_color = PENDING_COLOR.lock().ok().and_then(|mut guard| guard.take());
     if let Some(color) = pending_color {
-        config.color = color.clone();
-        *accent = config.accent();
-        let rainbow = config.rainbow();
-        for overlay in overlays.iter_mut() {
-            overlay.visual.settings.color = *accent;
-            overlay.visual.settings.rainbow = rainbow;
-        }
-        let quoted = toml_quote(&color);
-        if let Err(error) = config::update_setting(path, "color", &quoted) {
-            log(&format!("could not save colour: {error:#}"));
-        }
-        if let Ok(mut guard) = CURRENT_COLOR.lock() {
-            *guard = color;
+        let remember = SAVE_CUSTOM_COLOR.swap(false, Ordering::Relaxed);
+        apply_color(config, accent, path, overlays.as_mut_slice(), color.clone());
+        if remember && remember_custom_color(config, &color) {
+            save_custom_colors(path, &config.custom_colors);
         }
         log("colour changed");
+    }
+
+    let pending_delete = PENDING_DELETE_COLOR
+        .lock()
+        .ok()
+        .and_then(|mut guard| guard.take());
+    if let Some(color) = pending_delete {
+        if forget_custom_color(config, &color) {
+            save_custom_colors(path, &config.custom_colors);
+        }
+        if config.color.eq_ignore_ascii_case(&color) {
+            apply_color(
+                config,
+                accent,
+                path,
+                overlays.as_mut_slice(),
+                "auto".to_string(),
+            );
+        }
+        log("custom colour removed");
     }
 
     let pending_audio = PENDING_AUDIO.lock().ok().and_then(|mut guard| guard.take());
@@ -958,11 +977,77 @@ fn toml_quote(value: &str) -> String {
     format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
+fn apply_color(
+    config: &mut Config,
+    accent: &mut [u8; 3],
+    path: &Path,
+    overlays: &mut [Overlay],
+    color: String,
+) {
+    config.color = color.clone();
+    *accent = config.accent();
+    let rainbow = config.rainbow();
+    for overlay in overlays.iter_mut() {
+        overlay.visual.settings.color = *accent;
+        overlay.visual.settings.rainbow = rainbow;
+    }
+    if let Err(error) = config::update_setting(path, "color", &toml_quote(&color)) {
+        log(&format!("could not save colour: {error:#}"));
+    }
+    if let Ok(mut guard) = CURRENT_COLOR.lock() {
+        *guard = color;
+    }
+}
+
+/// Adds a picked colour to the saved custom list. Returns true when the list
+/// changed and needs writing back to the config.
+fn remember_custom_color(config: &mut Config, color: &str) -> bool {
+    let Some(rgb) = config::parse_color(color) else {
+        return false;
+    };
+    let normalized = format!("#{:02X}{:02X}{:02X}", rgb[0], rgb[1], rgb[2]);
+    if PRESET_HEX
+        .iter()
+        .any(|preset| preset.eq_ignore_ascii_case(&normalized))
+    {
+        return false;
+    }
+    config
+        .custom_colors
+        .retain(|existing| !existing.eq_ignore_ascii_case(&normalized));
+    config.custom_colors.insert(0, normalized);
+    config.custom_colors.truncate(12);
+    true
+}
+
+fn save_custom_colors(path: &Path, colors: &[String]) {
+    let value = format!(
+        "[{}]",
+        colors
+            .iter()
+            .map(|color| toml_quote(color))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    if let Err(error) = config::update_setting(path, "custom_colors", &value) {
+        log(&format!("could not save custom colours: {error:#}"));
+    }
+}
+
+fn forget_custom_color(config: &mut Config, color: &str) -> bool {
+    let before = config.custom_colors.len();
+    config
+        .custom_colors
+        .retain(|existing| !existing.eq_ignore_ascii_case(color));
+    config.custom_colors.len() != before
+}
+
 /// Adds any settings introduced by a newer version to an existing config file
 /// without touching the user's values or comments.
 fn migrate_config(path: &Path) {
     let text = std::fs::read_to_string(path).unwrap_or_default();
     let defaults = [
+        ("custom_colors", "[]"),
         ("line_width", "1.0"),
         ("cover_all", "false"),
         ("icon_opacity", "0.0"),
@@ -1553,7 +1638,11 @@ unsafe fn show_tray_menu(hwnd: HWND) {
             && !is_rainbow
             && !PRESETS
                 .iter()
-                .any(|(_, value)| selected_color.eq_ignore_ascii_case(value));
+                .any(|(_, value)| selected_color.eq_ignore_ascii_case(value))
+            && !live
+                .custom_colors
+                .iter()
+                .any(|value| selected_color.eq_ignore_ascii_case(value));
         let _ = AppendMenuW(color_menu, MF_SEPARATOR, 0, PCWSTR::null());
         let _ = AppendMenuW(
             color_menu,
@@ -1565,6 +1654,41 @@ unsafe fn show_tray_menu(hwnd: HWND) {
             ID_COLOR_CUSTOM,
             w!("Custom..."),
         );
+
+        if !live.custom_colors.is_empty() {
+            let _ = AppendMenuW(color_menu, MF_SEPARATOR, 0, PCWSTR::null());
+            for (index, color) in live.custom_colors.iter().enumerate() {
+                let wide: Vec<u16> = color.encode_utf16().chain([0]).collect();
+                let _ = AppendMenuW(
+                    color_menu,
+                    if selected_color.eq_ignore_ascii_case(color) {
+                        MF_STRING | MF_CHECKED
+                    } else {
+                        MF_STRING
+                    },
+                    ID_CUSTOM_COLOR_BASE + index,
+                    PCWSTR(wide.as_ptr()),
+                );
+            }
+            if let Ok(remove_menu) = CreatePopupMenu() {
+                for (index, color) in live.custom_colors.iter().enumerate() {
+                    let label = format!("× {color}");
+                    let wide: Vec<u16> = label.encode_utf16().chain([0]).collect();
+                    let _ = AppendMenuW(
+                        remove_menu,
+                        MF_STRING,
+                        ID_CUSTOM_COLOR_DELETE_BASE + index,
+                        PCWSTR(wide.as_ptr()),
+                    );
+                }
+                let _ = AppendMenuW(
+                    color_menu,
+                    MF_POPUP,
+                    remove_menu.0 as usize,
+                    w!("Remove custom colour"),
+                );
+            }
+        }
         let _ = AppendMenuW(menu, MF_POPUP, color_menu.0 as usize, w!("Colour"));
     }
 
@@ -1680,6 +1804,32 @@ unsafe fn show_tray_menu(hwnd: HWND) {
                 *guard = Some(color);
             }
         }
+        _ if command >= ID_CUSTOM_COLOR_BASE
+            && command < ID_CUSTOM_COLOR_BASE + live.custom_colors.len() =>
+        {
+            let color = live.custom_colors[command - ID_CUSTOM_COLOR_BASE].clone();
+            if let Ok(mut guard) = PENDING_COLOR.lock() {
+                *guard = Some(color);
+            }
+        }
+        _ if command >= ID_CUSTOM_COLOR_DELETE_BASE
+            && command < ID_CUSTOM_COLOR_DELETE_BASE + live.custom_colors.len() =>
+        {
+            let color = live.custom_colors[command - ID_CUSTOM_COLOR_DELETE_BASE].clone();
+            let message = format!("Remove custom colour {color}?");
+            let message: Vec<u16> = message.encode_utf16().chain([0]).collect();
+            let answer = MessageBoxW(
+                Some(hwnd),
+                PCWSTR(message.as_ptr()),
+                w!("Taskbar Visualizer"),
+                MB_YESNO | MB_ICONQUESTION,
+            );
+            if answer == IDYES {
+                if let Ok(mut guard) = PENDING_DELETE_COLOR.lock() {
+                    *guard = Some(color);
+                }
+            }
+        }
         _ if command >= ID_FPS_BASE && command < ID_FPS_BASE + FPS_OPTIONS.len() => {
             if let Ok(mut guard) = PENDING_FPS.lock() {
                 *guard = Some(FPS_OPTIONS[command - ID_FPS_BASE].1);
@@ -1746,6 +1896,18 @@ unsafe fn choose_custom_color() {
         .unwrap_or_default();
     let rgb = config::parse_color(&current).unwrap_or_else(config::accent_color);
     let mut custom = [COLORREF(0x00FF_FFFF); 16];
+    // Seed the picker's custom swatches with the colours saved in the menu.
+    if let Some(path) = CONFIG_PATH.get() {
+        if let Ok(saved) = config::load(path) {
+            for (slot, color) in custom.iter_mut().zip(saved.custom_colors.iter()) {
+                if let Some(rgb) = config::parse_color(color) {
+                    *slot = COLORREF(
+                        (rgb[0] as u32) | ((rgb[1] as u32) << 8) | ((rgb[2] as u32) << 16),
+                    );
+                }
+            }
+        }
+    }
 
     let mut chooser = CHOOSECOLORW {
         lStructSize: size_of::<CHOOSECOLORW>() as u32,
@@ -1766,6 +1928,7 @@ unsafe fn choose_custom_color() {
         if let Ok(mut guard) = PENDING_COLOR.lock() {
             *guard = Some(color);
         }
+        SAVE_CUSTOM_COLOR.store(true, Ordering::Relaxed);
     }
 }
 
@@ -1996,5 +2159,40 @@ pub fn log(message: &str) {
         .open(path)
     {
         let _ = file.write_all(line.as_bytes());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn custom_colors_are_normalised_and_saved() {
+        let mut config = Config::default();
+
+        assert!(remember_custom_color(&mut config, "#aabbcc"));
+        assert_eq!(config.custom_colors, vec!["#AABBCC".to_string()]);
+
+        // Built-in presets and non-hex values do not become custom entries.
+        assert!(!remember_custom_color(&mut config, "#4CC2FF"));
+        assert!(!remember_custom_color(&mut config, "auto"));
+
+        // Re-picking an existing colour just moves it to the front.
+        assert!(remember_custom_color(&mut config, "#aabbcc"));
+        assert_eq!(config.custom_colors.len(), 1);
+
+        assert!(forget_custom_color(&mut config, "#AABBCC"));
+        assert!(config.custom_colors.is_empty());
+        assert!(!forget_custom_color(&mut config, "#AABBCC"));
+
+        let path = std::env::temp_dir().join(format!(
+            "taskbar-visualizer-colors-{}.toml",
+            std::process::id()
+        ));
+        std::fs::write(&path, "custom_colors = []\n").unwrap();
+        save_custom_colors(&path, &["#112233".to_string(), "#445566".to_string()]);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("custom_colors = [\"#112233\", \"#445566\"]"));
+        let _ = std::fs::remove_file(path);
     }
 }

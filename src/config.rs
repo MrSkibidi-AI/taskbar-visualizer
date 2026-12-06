@@ -37,6 +37,9 @@ opacity = 0.90
 # one from the tray menu to change it without editing this file.
 color = "auto"
 
+# Colours saved from the custom picker. Managed by the tray Colour menu.
+custom_colors = []
+
 # Audio output device to visualize. Empty means the Windows default device.
 # The tray menu can switch this to any active output device.
 audio_device = ""
@@ -118,6 +121,7 @@ pub struct Config {
     pub sensitivity: f32,
     pub opacity: f32,
     pub color: String,
+    pub custom_colors: Vec<String>,
     pub audio_device: String,
     pub audio_app: String,
     pub max_height: f32,
@@ -145,6 +149,7 @@ impl Default for Config {
             sensitivity: 1.15,
             opacity: 0.90,
             color: "auto".to_string(),
+            custom_colors: Vec::new(),
             audio_device: String::new(),
             audio_app: String::new(),
             max_height: 0.72,
@@ -184,6 +189,24 @@ impl Config {
             self.color = "auto".to_string();
         }
         self.update_url = self.update_url.trim().to_string();
+
+        let mut custom = Vec::new();
+        for value in &self.custom_colors {
+            let Some(rgb) = parse_color(value) else {
+                continue;
+            };
+            let normalized = format!("#{:02X}{:02X}{:02X}", rgb[0], rgb[1], rgb[2]);
+            if !custom
+                .iter()
+                .any(|existing: &String| existing.eq_ignore_ascii_case(&normalized))
+            {
+                custom.push(normalized);
+            }
+            if custom.len() >= 12 {
+                break;
+            }
+        }
+        self.custom_colors = custom;
     }
 
     pub fn accent(&self) -> [u8; 3] {

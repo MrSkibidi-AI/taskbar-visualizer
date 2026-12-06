@@ -33,7 +33,8 @@ config on first launch, and adds a tray icon.
   visualize the whole desktop or a single application. **Output device** picks
   which speakers/headphones the desktop mix is taken from. Both are saved.
 - **Full colour control** — tray presets (accent, cyan, blue, purple, pink,
-  green, orange, white, rainbow) plus a **Custom…** colour picker.
+  green, orange, white, rainbow) plus a **Custom…** colour picker. Picked
+  colours are saved in the Colour menu so you can switch back instantly.
 - **Rainbow (RGB)** — a scrolling RGB gradient across the whole trace.
 - **Optional spectrum** — set `style = "spectrum"` for glowing, colour-swept
   bars with hanging peak caps and a bass pulse.
@@ -199,8 +200,9 @@ those.
 ## Colours
 
 Right-click the tray icon → **Colour** to pick a preset, or **Custom…** to open
-the Windows colour picker. The selection is applied instantly and saved to
-`config.toml`.
+the Windows colour picker. Picked colours are saved under the presets; choose
+**Remove custom colour → × #RRGGBB** to delete one (with confirmation). The
+selection is applied instantly and saved to `config.toml`.
 
 ## Configuration
 
@@ -214,6 +216,7 @@ first run. Apply changes with **Reload config** or `Ctrl+Alt+R`.
 | `sensitivity` | `1.15` | Extra gain applied to the trace or spectrum (0.1 – 4.0). |
 | `opacity` | `0.90` | Overall opacity (0.05 – 1.0). |
 | `color` | `"auto"` | Windows accent colour, a hex value like `"#4CC2FF"`, or `"rainbow"` for an RGB gradient. |
+| `custom_colors` | `[]` | Saved custom colours, managed from the tray Colour menu. |
 | `audio_device` | `""` | Output device ID for desktop capture. Empty follows the Windows default; easier to pick it from the tray. |
 | `audio_app` | `""` | Capture one app by executable name (e.g. `"chrome"`). Empty means the whole desktop. |
 | `max_height` | `0.72` | Wave swing / tallest bar, relative to the taskbar height. |
